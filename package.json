@@ -1,0 +1,19 @@
+{
+  "name": "ff-scrim-bot",
+  "version": "1.0.0",
+  "description": "Discord bot tra cứu điểm Free Fire scrim (Garena) và vẽ bảng xếp hạng",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.53",
+    "axios": "^1.7.7",
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
