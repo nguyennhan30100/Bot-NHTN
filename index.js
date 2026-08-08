@@ -3,7 +3,16 @@ const { Client, GatewayIntentBits, EmbedBuilder, AttachmentBuilder } = require("
 const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
-const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
+
+// Đăng ký font chữ riêng — BẮT BUỘC vì server/Docker thường không có sẵn font hệ thống,
+// nếu thiếu bước này, ctx.fillText() sẽ chạy nhưng không vẽ được chữ nào (ảnh nền OK, chữ trống).
+const FONT_PATH = path.join(__dirname, "assets", "fonts", "DejaVuSans-Bold.ttf");
+try {
+  GlobalFonts.registerFromPath(FONT_PATH, "AppFont");
+} catch (e) {
+  console.error("Font register error:", e.message);
+}
 
 const client = new Client({
   intents: [
@@ -136,17 +145,17 @@ function drawBxhImage(sortedTeams, { title, subtitle, playerName }) {
 
   // Header
   ctx.fillStyle = "#ffa500";
-  ctx.font = "bold 36px sans-serif";
+  ctx.font = "bold 36px AppFont";
   ctx.textAlign = "center";
   ctx.fillText(title, width / 2, 56);
 
   ctx.fillStyle = "#cccccc";
-  ctx.font = "20px sans-serif";
+  ctx.font = "20px AppFont";
   ctx.fillText(subtitle, width / 2, 90);
 
   // Header dòng cột
   ctx.textAlign = "left";
-  ctx.font = "bold 18px sans-serif";
+  ctx.font = "bold 18px AppFont";
   ctx.fillStyle = "#888888";
   ctx.fillText("HẠNG", 30, headerH - 10);
   ctx.fillText("TÊN ĐỘI", 130, headerH - 10);
@@ -191,13 +200,13 @@ function drawBxhImage(sortedTeams, { title, subtitle, playerName }) {
     }
 
     // Hạng
-    ctx.font = "bold 26px sans-serif";
+    ctx.font = "bold 26px AppFont";
     ctx.fillStyle = isChampion ? "#FFD700" : (medalColors[i] || "#ffffff");
     const rankLabel = isChampion ? "👑" : (i < 3 ? ["🥇","🥈","🥉"][i] : `#${i + 1}`);
     ctx.fillText(rankLabel, 30, y + 40);
 
     // Tên đội
-    ctx.font = "bold 22px sans-serif";
+    ctx.font = "bold 22px AppFont";
     ctx.fillStyle = isChampion ? "#FFD700" : (isMe ? "#00bfff" : "#ffffff");
     let name = squad.rep || "Unknown";
     if (name.length > 18) name = name.slice(0, 17) + "…";
@@ -205,7 +214,7 @@ function drawBxhImage(sortedTeams, { title, subtitle, playerName }) {
     ctx.fillText(name + suffix, 130, y + 40);
 
     // Booyah
-    ctx.font = "20px sans-serif";
+    ctx.font = "20px AppFont";
     ctx.fillStyle = "#ffd700";
     ctx.fillText(String(squad.by ?? 0), 555, y + 40);
 
@@ -214,7 +223,7 @@ function drawBxhImage(sortedTeams, { title, subtitle, playerName }) {
     ctx.fillText(String(squad.kill ?? 0), 675, y + 40);
 
     // Điểm
-    ctx.font = "bold 24px sans-serif";
+    ctx.font = "bold 24px AppFont";
     ctx.fillStyle = isChampion ? "#FFD700" : "#ffa500";
     ctx.textAlign = "right";
     ctx.fillText(String(squad.score ?? 0), width - 30, y + 40);
@@ -223,7 +232,7 @@ function drawBxhImage(sortedTeams, { title, subtitle, playerName }) {
 
   // Footer
   ctx.textAlign = "center";
-  ctx.font = "14px sans-serif";
+  ctx.font = "14px AppFont";
   ctx.fillStyle = "#777777";
   ctx.fillText("FREE FIRE • X6 ESP", width / 2, height - 14);
 
@@ -268,7 +277,7 @@ async function drawStandingsTemplateImage(sortedTeams, { subtitle } = {}) {
     const y = yStart + i * yStep;
 
     // Tên đội
-    ctx.font = `bold ${Math.round(28 * scaleY)}px sans-serif`;
+    ctx.font = `bold ${Math.round(28 * scaleY)}px AppFont`;
     ctx.fillStyle = "#ffffff";
     ctx.textAlign = "left";
     let name = squad.rep || "Unknown";
@@ -276,7 +285,7 @@ async function drawStandingsTemplateImage(sortedTeams, { subtitle } = {}) {
     ctx.fillText(name, xTeam, y);
 
     // Booyah / Elims / Pts — căn giữa từng cột, chữ đen trên nền kem
-    ctx.font = `bold ${Math.round(28 * scaleY)}px sans-serif`;
+    ctx.font = `bold ${Math.round(28 * scaleY)}px AppFont`;
     ctx.fillStyle = "#1a1a1a";
     ctx.textAlign = "center";
     ctx.fillText(String(squad.by ?? 0), xBooyah, y);
@@ -285,7 +294,7 @@ async function drawStandingsTemplateImage(sortedTeams, { subtitle } = {}) {
   });
 
   if (subtitle) {
-    ctx.font = `${Math.round(18 * scaleY)}px sans-serif`;
+    ctx.font = `${Math.round(18 * scaleY)}px AppFont`;
     ctx.fillStyle = "#ffe6a8";
     ctx.textAlign = "left";
     ctx.fillText(subtitle, 115 * scaleX, 335 * scaleY);
