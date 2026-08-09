@@ -304,6 +304,74 @@ async function drawStandingsTemplateImage(sortedTeams, { subtitle } = {}) {
 }
 
 // ============================================================
+// VẼ ẢNH BXH TRÊN ẢNH MẪU 2 "BẢNG XẾP HẠNG" (Blue Lock)
+// (assets/bluelock_template.jpg) — toạ độ đo trên ảnh gốc 902x1128
+// Bố cục: hạng #1 nổi bật riêng + 2 cột (trái #2-#6, phải #7-#12)
+// ============================================================
+const BLUELOCK_TEMPLATE_PATH = path.join(__dirname, "assets", "bluelock_template.jpg");
+let _bluelockImgCache = null;
+async function getBluelockImage() {
+  if (!_bluelockImgCache) {
+    _bluelockImgCache = await loadImage(BLUELOCK_TEMPLATE_PATH);
+  }
+  return _bluelockImgCache;
+}
+
+const BLUELOCK_BASE_W = 902;
+const BLUELOCK_BASE_H = 1128;
+const BLUELOCK_COLS_LEFT  = { team: [112, 285], elim: [290, 328], by: [358, 386], pts: [405, 443] };
+const BLUELOCK_COLS_RIGHT = { team: [550, 725], elim: [733, 771], by: [800, 832], pts: [858, 893] };
+const BLUELOCK_RANK1_Y     = 425;
+const BLUELOCK_LEFT_ROWS   = { 2: 502, 3: 547, 4: 588, 5: 630, 6: 667 };
+const BLUELOCK_RIGHT_ROWS  = { 7: 464, 8: 502, 9: 542, 10: 582, 11: 622, 12: 662 };
+
+async function drawBluelockTemplateImage(sortedTeams) {
+  const img = await getBluelockImage();
+  const width = img.width;
+  const height = img.height;
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const scaleX = width / BLUELOCK_BASE_W;
+  const scaleY = height / BLUELOCK_BASE_H;
+  ctx.textBaseline = "middle";
+
+  function drawCell([x1, x2], y, str, { align = "center", color = "#ffffff", size = 18 } = {}) {
+    ctx.font = `bold ${Math.round(size * scaleY)}px AppFont`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    const x = align === "left" ? x1 * scaleX + 4 : ((x1 + x2) / 2) * scaleX;
+    let text = str;
+    if (align === "left" && text.length > 18) text = text.slice(0, 17) + "…";
+    ctx.fillText(text, x, y * scaleY);
+  }
+
+  function drawRow(cols, y, squad, size) {
+    if (!squad) return;
+    drawCell(cols.team, y, squad.rep || "Unknown", { align: "left", color: "#ffffff", size });
+    drawCell(cols.elim, y, String(squad.kill ?? 0), { align: "center", color: "#ffffff", size });
+    drawCell(cols.by,   y, String(squad.by ?? 0),   { align: "center", color: "#ffffff", size });
+    drawCell(cols.pts,  y, String(squad.score ?? 0),{ align: "center", color: "#ffffff", size });
+  }
+
+  // Hạng #1 — nổi bật riêng
+  if (sortedTeams[0]) {
+    drawRow(BLUELOCK_COLS_LEFT, BLUELOCK_RANK1_Y, sortedTeams[0], 20);
+  }
+  // Hạng #2-#6 (cột trái)
+  Object.entries(BLUELOCK_LEFT_ROWS).forEach(([rank, y]) => {
+    drawRow(BLUELOCK_COLS_LEFT, y, sortedTeams[parseInt(rank) - 1], 18);
+  });
+  // Hạng #7-#12 (cột phải)
+  Object.entries(BLUELOCK_RIGHT_ROWS).forEach(([rank, y]) => {
+    drawRow(BLUELOCK_COLS_RIGHT, y, sortedTeams[parseInt(rank) - 1], 18);
+  });
+
+  return canvas.toBuffer("image/png");
+}
+
+// ============================================================
 // LOGIC "VÔ ĐỊCH" (CPR) cho .bxhcpr
 //
 // Luật: Xét tối đa 5 trận đầu (theo thời gian).
@@ -453,25 +521,48 @@ client.on("messageCreate", async (message) => {
     if (!/^\d{2}\/\d{2}\/\d{4}$/.test(text)) {
       return message.reply("❌ Sai định dạng! Nhập lại: `DD/MM/YYYY`");
     }
+    pendingStep[uid] = { ...pending, step: "template", ngay: text };
+    const embed = new EmbedBuilder()
+      .setTitle("🖼️ CHỌN MẪU ẢNH BẢNG XẾP HẠNG")
+      .setColor(0x00bfff)
+      .setDescription("`1` — Mẫu Overall Standings\n`2` — Mẫu Bảng Xếp Hạng (Blue Lock)")
+      .addFields({ name: "✏️ Hướng dẫn", value: "Trả lời `1` hoặc `2`" });
+    return message.reply({ embeds: [embed] });
+  }
 
-    const { accountId, soKhung, guildId: gid, mode } = pending;
+  // ══════════════════════════════════════════════════════════
+  // BƯỚC 4: Chọn mẫu ảnh (1 hoặc 2)
+  // ══════════════════════════════════════════════════════════
+  if (pending?.step === "template" && pending.channelId === message.channel.id) {
+    if (!/^[12]$/.test(text)) return message.reply("❌ Chỉ nhập `1` hoặc `2`!");
+
+    const selectedTemplate = parseInt(text);
+    const { accountId, soKhung, guildId: gid, mode, ngay } = pending;
     delete pendingStep[uid];
     const kg = KHUNG_GIO[soKhung];
 
+    // Hàm dùng chung để vẽ đúng mẫu người dùng đã chọn
+    async function drawSelectedTemplate(sortedTeams, subtitleText) {
+      if (selectedTemplate === 2) {
+        return drawBluelockTemplateImage(sortedTeams);
+      }
+      return drawStandingsTemplateImage(sortedTeams, { subtitle: subtitleText });
+    }
+
     // Tính timestamp
-    let startTs = toTimestamp(text, kg.start);
-    let endTs   = toTimestamp(text, kg.end);
+    let startTs = toTimestamp(ngay, kg.start);
+    let endTs   = toTimestamp(ngay, kg.end);
     // Khung qua nửa đêm
     if (soKhung === 6) endTs += 86400;
     if (soKhung === 7) { startTs += 86400; endTs += 86400; }
 
-    const loadMsg = await message.reply(`⏳ Đang tìm trận của ID **${accountId}** trong **${kg.label}** ngày **${text}**...`);
+    const loadMsg = await message.reply(`⏳ Đang tìm trận của ID **${accountId}** trong **${kg.label}** ngày **${ngay}**...`);
 
     try {
       // Bước 1: Lấy danh sách trận
       const matches = await findMatches(accountId, startTs, endTs);
       if (matches.length === 0) {
-        return loadMsg.edit(`❌ Không tìm thấy trận nào trong khung **${kg.label}** ngày **${text}**!`);
+        return loadMsg.edit(`❌ Không tìm thấy trận nào trong khung **${kg.label}** ngày **${ngay}**!`);
       }
 
       await loadMsg.edit(`⏳ Tìm thấy **${matches.length}** trận. Đang lấy chi tiết...`);
@@ -580,19 +671,20 @@ client.on("messageCreate", async (message) => {
         const usedMatches = Math.min(matchDetails.length, 5);
         const buffer = drawBxhImage(sortedTeams, {
           title: hasChampion ? "👑 BẢNG XẾP HẠNG — CÓ VÔ ĐỊCH" : "🔥 BẢNG XẾP HẠNG",
-          subtitle: `${kg.label} • ngày ${text} • ID: ${accountId} • ${usedMatches}/${Math.min(matches.length,5)} trận xét`,
+          subtitle: `${kg.label} • ngày ${ngay} • ID: ${accountId} • ${usedMatches}/${Math.min(matches.length,5)} trận xét`,
           playerName,
         });
         const attachment = new AttachmentBuilder(buffer, { name: "bxhcpr.png" });
 
         const files = [attachment];
         try {
-          const tplBuffer = await drawStandingsTemplateImage(sortedTeams, {
-            subtitle: `${kg.label} • ngày ${text} • ${usedMatches} trận xét`,
-          });
-          files.push(new AttachmentBuilder(tplBuffer, { name: "standings_bxhcpr.png" }));
+          const tplBuffer = await drawSelectedTemplate(
+            sortedTeams,
+            `${kg.label} • ngày ${ngay} • ${usedMatches} trận xét`
+          );
+          files.push(new AttachmentBuilder(tplBuffer, { name: `standings_bxhcpr_mau${selectedTemplate}.png` }));
         } catch (e) {
-          console.error("drawStandingsTemplateImage (bxhcpr) error:", e.message);
+          console.error("drawSelectedTemplate (bxhcpr) error:", e.message);
         }
 
         const statusLine = hasChampion
@@ -610,19 +702,17 @@ client.on("messageCreate", async (message) => {
       if (mode === "bxhimg") {
         const buffer = drawBxhImage(sorted, {
           title: "🔥 BẢNG XẾP HẠNG",
-          subtitle: `${kg.label} • ngày ${text} • ID: ${accountId}`,
+          subtitle: `${kg.label} • ngày ${ngay} • ID: ${accountId}`,
           playerName,
         });
         const attachment = new AttachmentBuilder(buffer, { name: "bxh.png" });
 
         const files = [attachment];
         try {
-          const tplBuffer = await drawStandingsTemplateImage(sorted, {
-            subtitle: `${kg.label} • ngày ${text}`,
-          });
-          files.push(new AttachmentBuilder(tplBuffer, { name: "standings_bxh.png" }));
+          const tplBuffer = await drawSelectedTemplate(sorted, `${kg.label} • ngày ${ngay}`);
+          files.push(new AttachmentBuilder(tplBuffer, { name: `standings_bxh_mau${selectedTemplate}.png` }));
         } catch (e) {
-          console.error("drawStandingsTemplateImage (bxh) error:", e.message);
+          console.error("drawSelectedTemplate (bxh) error:", e.message);
         }
 
         return loadMsg.edit({
@@ -635,7 +725,7 @@ client.on("messageCreate", async (message) => {
       if (!playerData[gid]) playerData[gid] = {};
       playerData[gid][uid] = {
         accountId, discordId: uid, name: playerName,
-        khungGio: kg.label, ngay: text,
+        khungGio: kg.label, ngay,
         totalBy, totalElims, totalPts,
         luot: playerData[gid][uid]?.luot ?? 9,
         matches: matches.length,
@@ -652,7 +742,7 @@ client.on("messageCreate", async (message) => {
       if (board.length > 4000) board = board.slice(0, 4000) + "...";
 
       const embed = new EmbedBuilder()
-        .setTitle(`🔥 BXH TỔNG — ${kg.label} ngày ${text}`)
+        .setTitle(`🔥 BXH TỔNG — ${kg.label} ngày ${ngay}`)
         .setColor(0xffa500)
         .setDescription(board || "Không có dữ liệu")
         .addFields(
@@ -667,12 +757,10 @@ client.on("messageCreate", async (message) => {
 
       const tdFiles = [];
       try {
-        const tplBuffer = await drawStandingsTemplateImage(sorted, {
-          subtitle: `${kg.label} • ngày ${text}`,
-        });
-        tdFiles.push(new AttachmentBuilder(tplBuffer, { name: "standings_td.png" }));
+        const tplBuffer = await drawSelectedTemplate(sorted, `${kg.label} • ngày ${ngay}`);
+        tdFiles.push(new AttachmentBuilder(tplBuffer, { name: `standings_td_mau${selectedTemplate}.png` }));
       } catch (e) {
-        console.error("drawStandingsTemplateImage (td) error:", e.message);
+        console.error("drawSelectedTemplate (td) error:", e.message);
       }
 
       return loadMsg.edit({ content: "", embeds: [embed], files: tdFiles });
@@ -740,7 +828,7 @@ client.on("messageCreate", async (message) => {
       .setColor(0xffd700)
       .addFields(
         { name: "👤 Người chơi", value: "`.td [ID]` — Đăng ký + tìm trận\n`.bxh [ID]` — Tạo ẢNH bảng xếp hạng\n`.bxhcpr [ID]` — BXH có luật Vô Địch (≥50đ & top1 ván đó)" },
-        { name: "⚙️ Luồng",      value: "1️⃣ `.td [ID]` (hoặc `.bxh [ID]` / `.bxhcpr [ID]`) → 2️⃣ Chọn khung giờ (1-8) → 3️⃣ Nhập ngày → 4️⃣ Bot tự lấy điểm từ Garena!" },
+        { name: "⚙️ Luồng",      value: "1️⃣ `.td [ID]` (hoặc `.bxh [ID]` / `.bxhcpr [ID]`) → 2️⃣ Chọn khung giờ (1-8) → 3️⃣ Nhập ngày → 4️⃣ Chọn mẫu ảnh (1 hoặc 2) → 5️⃣ Bot tự lấy điểm từ Garena!" },
       )
       .setFooter({ text: "FREE FIRE • X6 ESP Bot" });
     return message.reply({ embeds: [embed] });
